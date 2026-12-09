@@ -9,6 +9,14 @@ Categorias:  LOOK (L) · TEXTO (T) · GRÁFICOS/HUD (G) · TRANSIÇÕES (X) · S
 import math, random, glob, os, subprocess, json
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance, ImageChops
+import shutil as _sh
+def _ffmpeg():
+    p = _sh.which("ffmpeg")
+    if p: return p
+    try:
+        import imageio_ffmpeg; return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception: return "ffmpeg"
+FFMPEG = _ffmpeg()
 
 W, H, FPS = 1080, 1920, 30
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -228,11 +236,20 @@ def T_typewriter(base, txt, x, y, t, t0, cps=18, size=64, color=WH, fnt="SpaceMo
     if cursor and int(t * 3) % 2 == 0:
         w_ = f.getbbox(s)[2] if s else 0; d.rectangle((x + w_ + 6, y + 8, x + w_ + 6 + size * .5, y + size * 1.1), fill=OR)
 
-def T_karaoke(base, words_times, t, y=1560, size=78, on=YEL, off=WH, fnt="Anton"):
-    """T5 · Legenda palavra por palavra (karaokê). words_times = [(palavra, inicio, fim)]."""
-    vis = [(w, a, b) for w, a, b in words_times if a - .05 <= t]
-    if not vis: return
-    f = font(fnt, size); tw = sum(f.getbbox(w + " ")[2] for w, _, _ in vis); x = (W - tw) / 2
+def T_karaoke(base, words_times, t, y=1560, size=78, on=YEL, off=WH, fnt="Anton", maxw=960):
+    """T5 · Legenda palavra por palavra (karaokê). words_times = [(palavra, inicio, fim)].
+    Quebra sozinha em blocos que cabem na tela e mostra só o bloco atual."""
+    f = font(fnt, size); lines = [[]]; lw = 0
+    for it in words_times:
+        ww = f.getbbox(it[0] + " ")[2]
+        if lw + ww > maxw and lines[-1]: lines.append([]); lw = 0
+        lines[-1].append(it); lw += ww
+    cur = None
+    for ln in lines:
+        if ln[0][1] - .05 <= t <= ln[-1][2] + .25: cur = ln
+    if cur is None: return
+    vis = [it for it in cur if it[1] - .05 <= t]
+    tw = sum(f.getbbox(w + " ")[2] for w, _, _ in cur); x = (W - tw) / 2
     for w, a, b in vis:
         act = a <= t < b; bw = f.getbbox(w)[2]
         paste_c(base, text_img(w, f, on if act else off, stroke=5), x + bw / 2, y, 1.12 if act else 1)
@@ -524,7 +541,7 @@ def G_split(base, frames, t):
 # =====================================================================
 def X_whip(im, p, vertical=False):
     """X1 · Chicote: borrão de movimento forte no corte."""
-    amt = (1 - abs(p)) * 280
+    amt = max(0., 1 - abs(p)) * 280
     if amt < 2: return im
     a = np.asarray(im.convert("RGB")).astype(np.float32); acc = np.zeros_like(a); n = 9
     for i in range(n): acc += np.roll(a, int((i - n // 2) * amt / n), axis=0 if vertical else 1)
@@ -532,7 +549,7 @@ def X_whip(im, p, vertical=False):
 
 def X_glitch(im, p, seed=0):
     """X2 · Glitch RGB com fatias deslocadas."""
-    amt = (1 - abs(p)) * 45; r = random.Random(seed); a = np.asarray(im.convert("RGB")).copy()
+    amt = max(0., 1 - abs(p)) * 45; r = random.Random(seed); a = np.asarray(im.convert("RGB")).copy()
     a[:, :, 0] = np.roll(a[:, :, 0], int(amt), 1); a[:, :, 2] = np.roll(a[:, :, 2], -int(amt), 1)
     for _ in range(int(amt / 4) + 2):
         y = r.randint(0, H - 60); hh = r.randint(10, 70); a[y:y + hh] = np.roll(a[y:y + hh], r.randint(-int(amt * 3) - 1, int(amt * 3) + 1), 1)
@@ -600,8 +617,13 @@ def speed_ramp_times(n_out, n_in, slow_center=.5, slow=.35):
 SR = 48000
 def _st(x): return np.stack([x, x], 1)
 def _lp(x, k):
-    from scipy.signal import lfilter
-    return lfilter([k], [1, -(1 - k)], x)
+    try:
+        from scipy.signal import lfilter
+        return lfilter([k], [1, -(1 - k)], x)
+    except ImportError:
+        y = np.empty_like(x); a = 0.0
+        for i in range(len(x)): a += k * (x[i] - a); y[i] = a
+        return y
 def S_whoosh(d=.5, seed=0, up=True):
     r = np.random.default_rng(seed); n = int(d * SR); nz = r.standard_normal(n)
     fc = np.linspace(.02, .35, n) if up else np.linspace(.35, .02, n)
@@ -676,7 +698,12 @@ def person_mask(im):
     """Máscara da pessoa (0-255, 1080x1920) com o modelo U2Net (grátis, roda aqui)."""
     global _SESS
     import onnxruntime as ort
-    if _SESS is None: _SESS = ort.InferenceSession(ROOT + "/src/u2net_human_seg.onnx", providers=["CPUExecutionProvider"])
+    if _SESS is None:
+        cands = [ROOT + "/src/u2net_human_seg.onnx", ROOT + "/u2net_human_seg.onnx", "/mnt/data/u2net_human_seg.onnx"]
+        path = next((c for c in cands if os.path.exists(c)), None)
+        if path is None:
+            raise RuntimeError("Modelo de recorte nao encontrado (u2net_human_seg.onnx). Sem ele, use os efeitos que nao precisam de recorte (todos menos T2 e G4).")
+        _SESS = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
     a = np.asarray(im.convert("RGB")); x = cv2.resize(a, (320, 320)).astype(np.float32) / 255
     x = ((x - [.485, .456, .406]) / [.229, .224, .225]).transpose(2, 0, 1)[None].astype(np.float32)
     o = _SESS.run(None, {_SESS.get_inputs()[0].name: x})[0][0, 0]; o = (o - o.min()) / (o.max() - o.min() + 1e-6)
