@@ -96,7 +96,8 @@ def rock_track(dur, sr=48000, bpm=126, seed=0):
     t_ = np.arange(int(.35 * sr)) / sr; kick = np.sin(2 * np.pi * np.cumsum(50 + 110 * np.exp(-t_ * 30)) / sr) * np.exp(-t_ * 9)
     t_ = np.arange(int(.25 * sr)) / sr; snare = (rng.standard_normal(len(t_)) * .7 + np.sin(2 * np.pi * 190 * t_) * .5) * np.exp(-t_ * 18)
     hat = rng.standard_normal(int(.06 * sr)); hat = (hat - np.r_[0, hat[:-1]]) * np.exp(-np.arange(len(hat)) / (.012 * sr)) * .25
-    riff = [82.4, 82.4, 98.0, 110.0]
+    riffs = [[82.4, 82.4, 98.0, 110.0], [110.0, 98.0, 82.4, 73.4], [82.4, 110.0, 123.5, 98.0], [73.4, 73.4, 87.3, 98.0], [98.0, 87.3, 82.4, 110.0], [82.4, 92.5, 110.0, 82.4]]
+    riff = riffs[seed % len(riffs)]
     for b in range(int(dur / (4 * beat)) + 1):
         t0 = b * 4 * beat
         for q in range(4):
@@ -154,7 +155,7 @@ def main(plano_path):
         if a is not None and c.get("audio_original", True): place(a, inicios[k], c.get("volume", vol_orig))
     mus = P.get("musica", "rock")
     if mus:
-        if mus == "rock": m = rock_track(dur + 1)
+        if mus == "rock": m = rock_track(dur + 1, bpm=P.get("bpm", 126), seed=P.get("musica_seed", random.randint(0, 999)))
         else:
             raw = subprocess.run([FFMPEG, "-v", "error", "-i", mus, "-ac", "2", "-ar", str(sr), "-f", "s16le", "-"], capture_output=True).stdout
             m = np.frombuffer(raw, np.int16).reshape(-1, 2).astype(np.float32) / 32768
