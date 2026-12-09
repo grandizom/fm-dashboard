@@ -138,3 +138,4 @@ rosto: `fx.G_face_mesh(base, (x, y, largura, altura), t)`.
 - Nunca usar música famosa (bloqueia o impulsionamento): use `"musica": "rock"` ou trilha sem direitos.
 - Nunca inventar datas, horários, bandas ou preços: pergunte ao Fernando.
 - Dinossauros do Rock: não mostrar bebida alcoólica; marcar o vídeo do YouTube como conteúdo para crianças.
+- REGRA FIXA (09/12/2026): TODA legenda/copy criada para postar deve conter, numa linha própria, a frase exata: "🤩Comente EU QUERO e receba a programação completa🤘"
